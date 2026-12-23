@@ -6,8 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { parseEnv } = require('../lib/env');
 const { readMetadata } = require('../lib/gguf');
-const { chooseModel, detectType, findMmproj } = require('../lib/model');
-const { assetPattern, splitArgs } = require('../lib/engine');
+const { chooseModel, detectType } = require('../lib/model');
+const { createPool } = require('../lib/llm');
 const { createServer } = require('../lib/server');
 
 function fakeGguf(file, meta) {
@@ -23,55 +23,78 @@ function fakeGguf(file, meta) {
 }
 
 test('parseEnv: komentar, kutip, key huruf kecil', () => {
-  const env = parseEnv('model_chooser = "a b.gguf"\nHOST=1.2.3.4  # x\nMMPROJ=   # kosong\nAPI_KEY=a#b');
-  assert.deepStrictEqual(env, { MODEL_CHOOSER: 'a b.gguf', HOST: '1.2.3.4', MMPROJ: '', API_KEY: 'a#b' });
+  const env = parseEnv('model_chooser = "a b.gguf"\nHOST=1.2.3.4  # x\nCTX_SIZE=   # kosong\nAPI_KEY=a#b');
+  assert.deepStrictEqual(env, { MODEL_CHOOSER: 'a b.gguf', HOST: '1.2.3.4', CTX_SIZE: '', API_KEY: 'a#b' });
 });
 
-test('gguf + pemilihan model + mmproj otomatis', () => {
+test('pilih model, abaikan mmproj, tolak diffusion', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ggr-'));
-  fakeGguf(path.join(dir, 'Qwen-VL-7B-Q4_K_M.gguf'), { 'general.architecture': 'qwen2vl' });
-  fakeGguf(path.join(dir, 'mmproj-Qwen-VL-7B-f16.gguf'), { 'general.architecture': 'clip' });
-  assert.strictEqual(readMetadata(path.join(dir, 'Qwen-VL-7B-Q4_K_M.gguf'))['general.architecture'], 'qwen2vl');
-  const m = chooseModel({}, dir);
-  assert.strictEqual(m.type, 'llm');
-  assert.match(m.mmproj, /mmproj-Qwen-VL/);
+  fakeGguf(path.join(dir, 'qwen.gguf'), { 'general.architecture': 'qwen2' });
+  fakeGguf(path.join(dir, 'mmproj-qwen.gguf'), { 'general.architecture': 'clip' });
+  assert.strictEqual(readMetadata(path.join(dir, 'qwen.gguf'))['general.architecture'], 'qwen2');
+  assert.strictEqual(chooseModel({}, dir).type, 'llm');
   assert.throws(() => chooseModel({ MODEL_CHOOSER: 'nihil.gguf' }, dir), /tidak ditemukan/);
+  fakeGguf(path.join(dir, 'flux.gguf'), { 'general.architecture': 'flux' });
+  assert.throws(() => chooseModel({ MODEL_CHOOSER: 'flux.gguf' }, dir), /gambar\/video/);
   fs.rmSync(dir, { recursive: true });
 });
 
 test('deteksi tipe', () => {
-  const t = (arch, extra = {}, name = 'x.gguf') => detectType(name, { 'general.architecture': arch, ...extra });
+  const t = (arch, extra = {}) => detectType('x.gguf', { 'general.architecture': arch, ...extra });
   assert.strictEqual(t('llama'), 'llm');
   assert.strictEqual(t('nomic-bert', { 'nomic-bert.pooling_type': 1 }), 'embed');
   assert.strictEqual(t('bert', { 'bert.pooling_type': 4 }), 'rerank');
-  assert.strictEqual(t('flux'), 'image');
-  assert.strictEqual(t('wan'), 'video');
-  assert.strictEqual(detectType('sd15-q8.gguf', {}), 'image');
-  assert.strictEqual(findMmproj('Llama-3-8B-Q4.gguf', ['mmproj-gemma-f16.gguf']), undefined);
-  assert.strictEqual(findMmproj('bge-small-en-v1.5-q8_0.gguf', ['mmproj-SmolVLM-256M-Instruct-Q8_0.gguf']), undefined);
-  assert.strictEqual(findMmproj('Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf', ['mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf']), 'mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf');
+  assert.strictEqual(detectType('sd15.gguf', {}), 'diffusion');
 });
 
-test('pola asset & argumen', () => {
-  assert.match('llama-b1-bin-ubuntu-x64.tar.gz', assetPattern('llama', 'cpu', 'linux', 'x64'));
-  assert.doesNotMatch('llama-b1-bin-ubuntu-vulkan-x64.tar.gz', assetPattern('llama', 'cpu', 'linux', 'x64'));
-  assert.match('llama-b1-bin-win-cuda-12.4-x64.zip', assetPattern('llama', 'cuda', 'win32', 'x64'));
-  assert.match('llama-b1-bin-win-cpu-x64.zip', assetPattern('llama', 'cpu', 'win32', 'x64'));
-  assert.match('llama-b1-bin-macos-arm64.tar.gz', assetPattern('llama', 'cpu', 'darwin', 'arm64'));
-  assert.match('sd-master-ab1-bin-win-cpu-x64.zip', assetPattern('sd', 'cpu', 'win32', 'x64'));
-  assert.match('sd-master-ab1-bin-Linux-Ubuntu-24.04-x86_64.zip', assetPattern('sd', 'cpu', 'linux', 'x64'));
-  assert.doesNotMatch('sd-master-ab1-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip', assetPattern('sd', 'cpu', 'linux', 'x64'));
-  assert.deepStrictEqual(splitArgs('-a 1 --x "b c"'), ['-a', '1', '--x', 'b c']);
+test('pool: paralel dibatasi, sisanya antre, slot kembali walau error', async () => {
+  const use = createPool(['a', 'b']);
+  let running = 0;
+  let peak = 0;
+  const job = () => use(async () => {
+    peak = Math.max(peak, ++running);
+    await new Promise((r) => setTimeout(r, 10));
+    running--;
+  });
+  await Promise.all([job(), job(), job(), job(), job()]);
+  assert.strictEqual(peak, 2);
+  await assert.rejects(use(async () => { throw new Error('gagal'); }));
+  await Promise.all([job(), job()]);
 });
 
-test('health, swagger, auth, loading', async (t) => {
-  const state = { model: { name: 'x.gguf', type: 'llm' }, status: 'loading', port: 1 };
+test('server: health, auth, validasi, format jawaban', async (t) => {
+  const engine = {
+    sequences: 1,
+    contextSize: 100,
+    countTokens: () => 3,
+    chat: async (history, params, onText) => {
+      onText?.('hai', false);
+      return { text: 'hai', reasoning: '', stopReason: 'length', inputTokens: 3, outputTokens: 1 };
+    },
+  };
+  const state = { model: { name: 'x.gguf', type: 'llm' }, status: 'loading', engine };
   const server = createServer(state, { API_KEY: 'rahasia' });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(() => server.close());
   const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (url, body, headers = {}) => fetch(base + url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': 'rahasia', ...headers },
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+  const messages = [{ role: 'user', content: 'halo' }];
+
   assert.strictEqual((await fetch(`${base}/health`)).status, 503);
-  assert.ok((await (await fetch(`${base}/openapi.json`)).json()).paths['/v1/messages']);
   assert.strictEqual((await fetch(`${base}/v1/models`)).status, 401);
-  assert.strictEqual((await fetch(`${base}/v1/models`, { headers: { 'x-api-key': 'rahasia' } })).status, 503);
+  assert.strictEqual((await post('/v1/chat/completions', { messages })).status, 503);
+  state.status = 'ready';
+  assert.strictEqual((await (await post('/v1/chat/completions', { messages })).json()).choices[0].finish_reason, 'length');
+  assert.strictEqual((await (await post('/v1/messages', { messages })).json()).stop_reason, 'max_tokens');
+  assert.match(await (await post('/v1/chat/completions', { messages, stream: true })).text(), /"content":"hai"[\s\S]*\[DONE\]/);
+  assert.match(await (await post('/v1/messages', { messages, stream: true })).text(), /text_delta[\s\S]*message_stop/);
+  assert.strictEqual((await post('/v1/chat/completions', { messages, tools: [{}] })).status, 400);
+  assert.strictEqual((await post('/v1/chat/completions', { messages: [{ role: 'user', content: [{ type: 'image_url' }] }] })).status, 400);
+  assert.strictEqual((await post('/v1/chat/completions', 'rusak{')).status, 400);
+  assert.strictEqual((await post('/v1/chat/completions', { messages }, { 'Content-Type': 'text/plain' })).status, 415);
+  assert.strictEqual((await post('/v1/embeddings', { input: 'x' })).status, 400);
 });

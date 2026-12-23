@@ -10,7 +10,6 @@
   textarea, input[type=password] { width: 100%; padding: 8px; margin: 4px 0; }
   button { padding: 8px 18px; cursor: pointer; }
   pre { white-space: pre-wrap; word-break: break-word; }
-  img, video, audio { max-width: 100%; }
   [hidden] { display: none; }
 </style>
 <h2>gguf_runner</h2>
@@ -19,10 +18,8 @@
 <input id="key" type="password" placeholder="API key (kalau diset)" hidden>
 <textarea id="text" rows="4"></textarea>
 <textarea id="docs" rows="4" placeholder="Dokumen untuk di-rerank, satu per baris" hidden></textarea>
-<p id="fileRow" hidden><label>Lampiran (gambar/audio/video): <input id="file" type="file" accept="image/*,audio/*,video/*"></label></p>
 <p>
   <button id="go" disabled>Kirim</button>
-  <button id="tts" hidden title="Hanya untuk model TTS">Text to speech (model TTS)</button>
   <button id="clear">Reset</button>
 </p>
 <div id="out"></div>
@@ -51,26 +48,9 @@ function add(tag, props) {
   return el;
 }
 
-const dataUrl = (file) => new Promise((ok, bad) => {
-  const r = new FileReader();
-  r.onload = () => ok(r.result);
-  r.onerror = bad;
-  r.readAsDataURL(file);
-});
-
-async function attachment(file) {
-  const url = await dataUrl(file);
-  const data = url.split(',')[1];
-  if (file.type.startsWith('image/')) return { type: 'image_url', image_url: { url } };
-  if (file.type.startsWith('audio/')) return { type: 'input_audio', input_audio: { data, format: file.name.split('.').pop() } };
-  return { type: 'input_video', input_video: { data } };
-}
-
 async function chat(text) {
-  const file = $('file').files[0];
-  const content = file ? [await attachment(file), { type: 'text', text }] : text;
-  const messages = [...history, { role: 'user', content }];
-  add('p', { textContent: '🧑 ' + text + (file ? ' [' + file.name + ']' : '') });
+  const messages = [...history, { role: 'user', content: text }];
+  add('p', { textContent: '🧑 ' + text });
   const reader = (await call('/v1/chat/completions', { messages, stream: true })).body
     .pipeThrough(new TextDecoderStream()).getReader();
   const el = add('pre', {});
@@ -92,7 +72,6 @@ async function chat(text) {
     }
   }
   history = [...messages, { role: 'assistant', content: answer }];
-  $('file').value = '';
 }
 
 const actions = {
@@ -107,55 +86,32 @@ const actions = {
     const j = await (await call('/v1/rerank', { query, documents })).json();
     add('pre', { textContent: j.results.map((r) => r.relevance_score.toFixed(4) + '  ' + documents[r.index]).join('\n') });
   },
-  async image(prompt) {
-    const j = await (await call('/v1/images/generations', { prompt })).json();
-    for (const d of j.data) add('img', { src: 'data:image/png;base64,' + d.b64_json });
-  },
-  async video(prompt) {
-    const job = await (await call('/sdcpp/v1/vid_gen', { prompt, output_format: 'webm' })).json();
-    const el = add('pre', {});
-    for (;;) {
-      await new Promise((r) => setTimeout(r, 2000));
-      const j = await (await call('/sdcpp/v1/jobs/' + job.id)).json();
-      el.textContent = 'job ' + j.status;
-      if (j.status === 'completed') {
-        return add('video', { controls: true, src: `data:${j.result.mime_type};base64,${j.result.b64_json}` });
-      }
-      if (j.status === 'failed' || j.status === 'cancelled') throw new Error(JSON.stringify(j.error));
-    }
-  },
 };
 
 async function run(fn) {
   const text = $('text').value.trim();
   if (!text) return;
-  $('go').disabled = $('tts').disabled = true;
+  $('go').disabled = true;
   try {
     await fn(text);
   } catch (err) {
     add('pre', { textContent: '⚠️ ' + err.message });
   }
-  $('go').disabled = $('tts').disabled = false;
+  $('go').disabled = false;
 }
 
 $('go').onclick = () => run(actions[type]);
-$('tts').onclick = () => run(async (input) => {
-  const blob = await (await call('/v1/audio/speech', { input })).blob();
-  add('audio', { controls: true, src: URL.createObjectURL(blob) });
-});
 $('clear').onclick = () => { history = []; $('out').replaceChildren(); };
 
 async function poll() {
   let h;
   try { h = await (await fetch('/health')).json(); } catch { h = { status: 'offline' }; }
-  $('status').textContent = [h.status, h.model, h.type, h.mmproj].filter(Boolean).join(' · ');
+  $('status').textContent = [h.status, h.model, h.type].filter(Boolean).join(' · ');
   if (h.status !== 'ready') return setTimeout(poll, 1500);
   type = h.type;
   $('go').disabled = false;
   $('docs').hidden = type !== 'rerank';
-  $('fileRow').hidden = type !== 'llm' || !h.mmproj;
-  $('tts').hidden = type !== 'llm' || !h.mmproj;
-  $('text').placeholder = { llm: 'Tulis pesan...', embed: 'Teks untuk di-embed', rerank: 'Query', image: 'Prompt gambar', video: 'Prompt video' }[type];
+  $('text').placeholder = { llm: 'Tulis pesan...', embed: 'Teks untuk di-embed', rerank: 'Query' }[type];
 }
 poll();
 </script>

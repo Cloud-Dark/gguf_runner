@@ -10,43 +10,19 @@ PORT=9000 MODEL_CHOOSER=model.gguf node start.js
 
 Komentar di akhir baris diawali spasi lalu `#`. Perubahan butuh restart.
 
-## Umum
-
 | Variabel | Default | Keterangan |
 | --- | --- | --- |
 | `MODEL_CHOOSER` | kosong | Nama file di `models/` atau path lengkap. Boleh kosong kalau cuma ada satu model |
-| `MODEL_TYPE` | `auto` | `auto`, `llm`, `embed`, `rerank`, `image`, `video` |
+| `MODEL_TYPE` | `auto` | `auto`, `llm`, `embed`, `rerank` |
 | `HOST` | `127.0.0.1` | `0.0.0.0` untuk akses jaringan (wajib `API_KEY`) |
 | `PORT` | `8080` | Port API dan UI |
 | `API_KEY` | kosong | Dikirim sebagai `Authorization: Bearer` atau `x-api-key` |
+| `PARALLEL` | `2` | Jumlah sequence (request chat bersamaan) |
+| `CTX_SIZE` | otomatis, maks. 4096 | Context per sequence |
+| `MAX_TOKENS` | `1024` | Batas jawaban kalau request tidak mengisi `max_tokens` |
+| `GPU` | `auto` | Lihat [Instalasi](instalasi.md#gpu) |
+| `GPU_LAYERS` | auto | Jumlah layer di GPU |
 
-## LLM, embedding, rerank
+Menaikkan `PARALLEL` atau `CTX_SIZE` menambah pemakaian memori.
 
-| Variabel | Keterangan |
-| --- | --- |
-| `MMPROJ` | File proyektor vision/audio/TTS. Kosong = dicari otomatis |
-| `CTX_SIZE` | Panjang context. Kosong = ikut model |
-| `PARALLEL` | Jumlah slot request bersamaan; sisanya antre |
-| `GPU_LAYERS` | Jumlah layer di GPU. Kosong = auto |
-| `LLAMA_EXTRA_ARGS` | Argumen tambahan untuk `llama-server`, mis. `--threads 8` |
-
-## Gambar dan video
-
-Isi dengan nama file di `models/`.
-
-| Variabel | Flag `sd-server` |
-| --- | --- |
-| `SD_VAE` | `--vae` |
-| `SD_CLIP_L` | `--clip_l` |
-| `SD_CLIP_G` | `--clip_g` |
-| `SD_T5XXL` | `--t5xxl` |
-| `SD_LLM` | `--llm` |
-| `SD_EXTRA_ARGS` | argumen tambahan |
-
-## Engine
-
-| Variabel | Default | Keterangan |
-| --- | --- | --- |
-| `ENGINE_VARIANT` | `cpu` | Lihat [Instalasi](instalasi.md#gpu) |
-| `LLAMA_SERVER_PATH` | kosong | Path `llama-server` sendiri |
-| `SD_SERVER_PATH` | kosong | Path `sd-server` sendiri |
+Variabel versi 1 (`MMPROJ`, `SD_*`, `ENGINE_VARIANT`, `*_SERVER_PATH`, `*_EXTRA_ARGS`) tidak dipakai lagi.

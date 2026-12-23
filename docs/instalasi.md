@@ -5,56 +5,33 @@
 ## Persyaratan
 
 - Node.js 20+
-- `tar` (bawaan Windows 10+, macOS, Linux); Linux juga butuh `unzip` untuk engine gambar/video
 - RAM kira-kira seukuran file model ditambah ruang untuk context
-- Internet saat pertama kali (download engine)
+- Internet saat `npm install`
 
-## Engine
+```bash
+npm install
+```
 
-Urutan pencarian engine:
+`node-llama-cpp` membawa binary prebuilt untuk platform kamu. Ukuran `node_modules` bisa ratusan MB (di Linux x64 sekitar 700 MB karena paket CUDA dan Vulkan ikut terpasang).
 
-1. `LLAMA_SERVER_PATH` / `SD_SERVER_PATH` di `.env`
-2. Folder `bin/<engine>-<variant>/`
-3. `PATH` sistem
-4. Download dari GitHub Releases ke `bin/`
-
-Kalau kena batas rate API GitHub, set environment variable `GITHUB_TOKEN`.
+`gguf_runner` tidak pernah compile llama.cpp saat dijalankan. Kalau tidak ada binary yang cocok, muncul error.
 
 ## GPU
 
-Atur `ENGINE_VARIANT` di `.env`:
+Atur `GPU` di `.env`:
 
-| Nilai | Untuk |
+| Nilai | Arti |
 | --- | --- |
-| `cpu` | default |
-| `vulkan` | GPU NVIDIA/AMD/Intel |
+| `auto` | dipilih otomatis; kalau GPU tidak cocok, pakai CPU |
+| `off` | CPU saja |
 | `cuda` | NVIDIA |
-| `rocm` | AMD |
+| `vulkan` | NVIDIA/AMD/Intel |
+| `metal` | macOS Apple Silicon |
 
-macOS memakai build resmi (Metal di Apple Silicon), variant diabaikan. Ketersediaan variant tergantung isi release tiap engine; kalau tidak ada, pakai `vulkan` atau build sendiri.
-
-Engine yang ada di `PATH` dipakai apa adanya, apa pun variant-nya.
-
-## Build sendiri
-
-```bash
-git clone --depth 1 https://github.com/ggml-org/llama.cpp
-```
-
-```bash
-cmake -S llama.cpp -B llama.cpp/build -DCMAKE_BUILD_TYPE=Release && cmake --build llama.cpp/build -j4 --target llama-server
-```
-
-```bash
-git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/leejet/stable-diffusion.cpp
-```
-
-```bash
-cmake -S stable-diffusion.cpp -B stable-diffusion.cpp/build -DCMAKE_BUILD_TYPE=Release && cmake --build stable-diffusion.cpp/build -j4
-```
-
-Lalu isi path `llama.cpp/build/bin/llama-server` dan `stable-diffusion.cpp/build/bin/sd-server` di `.env`.
+`GPU_LAYERS` mengatur jumlah layer di GPU (kosong = auto).
 
 ## Update engine
 
-Hapus folder `bin/`, jalankan lagi `node start.js`.
+```bash
+npm update node-llama-cpp
+```

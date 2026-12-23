@@ -6,15 +6,16 @@
 | --- | --- |
 | `Belum ada model` | Taruh file `.gguf` di `models/` |
 | `Ada beberapa model` | Isi `MODEL_CHOOSER` |
-| `itu file mmproj` | Pilih model utamanya, bukan mmproj |
 | `file GGUF terpotong` | Download ulang |
 | `bukan file GGUF` | Yang ter-download mungkin halaman HTML; pakai URL `/resolve/main/` |
 | `HOST=... membuka API ke jaringan` | Isi `API_KEY`. Kalau `HOST` tidak kamu set, cek apakah shell kamu sudah punya environment variable `HOST` |
 | `EADDRINUSE` | Ganti `PORT` |
-| Download engine gagal | Download manual dari halaman Releases engine, isi `LLAMA_SERVER_PATH` / `SD_SERVER_PATH` |
-| `engine mati` | Lihat log di atasnya: biasanya RAM kurang, mmproj tidak cocok, atau arsitektur belum didukung |
+| `Dependency belum ada` | Jalankan `npm install` |
+| `model gambar/video` | Tidak didukung node-llama-cpp |
+| Error saat load model | Biasanya RAM kurang atau arsitektur belum didukung |
+| Warning `Jinja template ... sanity test` | Template bawaan model tidak bisa dipakai; diganti template lain otomatis. Kalau jawaban aneh, coba model lain |
 | HTTP 401 | API key salah atau tidak dikirim |
+| HTTP 415 | Kirim header `Content-Type: application/json` |
 | HTTP 503 | Model masih loading |
-| `OCR butuh model vision + file mmproj` | Tambahkan file mmproj |
 | Swagger kosong | `/docs` mengambil asset dari unpkg.com, butuh internet. Spec tetap ada di `/openapi.json` |
-| Lambat / kehabisan memori | Pakai quantisasi lebih kecil, kecilkan `CTX_SIZE`, atau pakai GPU |
+| Lambat / kehabisan memori | Pakai quantisasi lebih kecil, kecilkan `PARALLEL` / `CTX_SIZE`, atau pakai GPU |

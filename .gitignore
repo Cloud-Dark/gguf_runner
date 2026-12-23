@@ -1,5 +1,4 @@
 .env
-bin/
 models/*
 !models/.gitkeep
 node_modules/
