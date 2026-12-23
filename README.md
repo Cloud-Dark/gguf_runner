@@ -1,67 +1,90 @@
-# gguf_runner
+<h1 align="center">gguf_runner</h1>
 
-Taruh file GGUF di `models/`, jalankan `node start.js`, langsung dapat API (OpenAI + Anthropic), Swagger, health check, dan UI uji coba.
+<p align="center">Taruh file GGUF di <code>models/</code>, jalankan <code>node start.js</code>, langsung dapat API, Swagger, health check, dan UI.</p>
 
-## Cara pakai
+<p align="center">
+  <img alt="Node 20+" src="https://img.shields.io/badge/node-%E2%89%A520-339933">
+  <img alt="Tanpa dependency npm" src="https://img.shields.io/badge/npm%20deps-0-blue">
+  <img alt="API OpenAI dan Anthropic" src="https://img.shields.io/badge/API-OpenAI%20%7C%20Anthropic-8b5cf6">
+</p>
 
-Butuh Node.js 20+. Tidak perlu `npm install`. Di Linux butuh `unzip` untuk engine gambar/video.
+<p align="center"><img src="docs/assets/startup.svg" alt="Animasi proses startup" width="720"></p>
 
-1. Download file `.gguf`.
-2. Taruh di folder `models/`.
-3. Isi `MODEL_CHOOSER=nama-file.gguf` di `.env` (dibuat otomatis dari `.env.example`; boleh kosong kalau modelnya cuma satu).
-4. Jalankan `node start.js`.
+## Demo
 
-Saat pertama jalan, engine ([llama.cpp](https://github.com/ggml-org/llama.cpp) atau [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)) di-download otomatis ke `bin/`.
+UI bawaan: chat streaming, lalu baca gambar (model SmolVLM 256M, CPU).
 
-| URL | Isi |
-| --- | --- |
-| `http://localhost:8080/` | UI uji coba |
-| `http://localhost:8080/docs` | Swagger UI (asset dari unpkg, butuh internet) |
-| `http://localhost:8080/health` | 200 kalau siap, 503 kalau masih loading |
-| `http://localhost:8080/v1` | Base URL API |
+<p align="center"><img src="docs/assets/demo.gif" alt="Demo UI gguf_runner" width="700"></p>
 
-## Jenis model
+## Fitur
 
-Tipe dideteksi otomatis dari metadata GGUF (bisa dipaksa lewat `MODEL_TYPE`).
+- **Satu perintah:** engine di-download otomatis, model dideteksi otomatis, tanpa `npm install`
+- **Dua format API:** kompatibel OpenAI dan Anthropic
+- **Banyak jenis model:** teks, embedding, rerank, vision/OCR, audio, TTS, gambar, video
+- **Siap dipakai:** `/health`, Swagger di `/docs`, UI uji coba di `/`
+- **Aman secara default:** hanya `127.0.0.1`; buka ke jaringan wajib pakai API key
 
-| Kebutuhan | Endpoint | Catatan |
-| --- | --- | --- |
-| Text / chat | `/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/messages` | |
-| Embedding | `/v1/embeddings` | |
-| Rerank | `/v1/rerank` | |
-| Vision / OCR | `/v1/chat/completions`, `/v1/ocr` | butuh file `mmproj` di `models/` |
-| Audio (input) | `/v1/chat/completions`, `/v1/audio/transcriptions` | model audio + `mmproj` |
-| Text to speech | `/v1/audio/speech` | model TTS yang didukung llama.cpp + `mmproj` |
-| Video (input) | `/v1/chat/completions` | model video + `mmproj`, butuh `ffmpeg` |
-| Buat gambar | `/v1/images/generations`, `/sdapi/v1/txt2img` | |
-| Buat video | `/sdcpp/v1/vid_gen` | async, cek `/sdcpp/v1/jobs/{id}` |
+## Mulai cepat
 
-"Semua model" artinya semua yang didukung dua engine di atas. Arsitektur yang belum mereka dukung tidak akan jalan.
+1. Install [Node.js](https://nodejs.org) 20 atau lebih baru.
+2. Clone repo:
 
-Model gambar/video yang komponennya terpisah (FLUX, Wan, dll.) perlu file VAE dan text encoder; taruh di `models/` lalu isi `SD_VAE`, `SD_CLIP_L`, `SD_T5XXL`, `SD_LLM` di `.env`.
+```bash
+git clone https://github.com/Cloud-Dark/gguf_runner.git
+cd gguf_runner
+```
 
-## Contoh
+3. Download model `.gguf`, taruh di `models/`. Contoh model kecil untuk coba-coba (±170 MB):
 
-OpenAI:
+```bash
+curl -L -o models/SmolVLM-256M-Instruct-Q8_0.gguf https://huggingface.co/ggml-org/SmolVLM-256M-Instruct-GGUF/resolve/main/SmolVLM-256M-Instruct-Q8_0.gguf
+```
+
+4. Jalankan:
+
+```bash
+node start.js
+```
+
+5. Buka <http://localhost:8080>.
+
+Kalau ada lebih dari satu model, pilih lewat `.env` (dibuat otomatis saat pertama jalan):
+
+```ini
+MODEL_CHOOSER=SmolVLM-256M-Instruct-Q8_0.gguf
+```
+
+## Pakai dari code
 
 ```bash
 curl http://localhost:8080/v1/chat/completions -H "Content-Type: application/json" -d '{"messages":[{"role":"user","content":"Halo"}]}'
 ```
 
-Anthropic:
+Contoh Python, JavaScript, dan semua endpoint ada di [docs/api.md](docs/api.md).
 
-```bash
-curl http://localhost:8080/v1/messages -H "Content-Type: application/json" -d '{"model":"local","max_tokens":128,"messages":[{"role":"user","content":"Halo"}]}'
-```
+## Cara kerja
 
-Dari code, pakai SDK resmi dengan base URL `http://localhost:8080/v1` (OpenAI) atau `http://localhost:8080` (Anthropic). API key bebas kalau `API_KEY` kosong.
+<p align="center"><img src="docs/assets/arsitektur.svg" alt="Animasi alur request" width="860"></p>
 
-## Akses dari jaringan
+## Dokumentasi
 
-Default hanya `127.0.0.1`. Untuk membuka ke jaringan set `HOST=0.0.0.0` dan `API_KEY`.
+| Dokumen | Isi |
+| --- | --- |
+| [Instalasi](docs/instalasi.md) | Persyaratan, engine otomatis/manual, GPU |
+| [Konfigurasi](docs/konfigurasi.md) | Semua variabel `.env` |
+| [Model](docs/model.md) | Jenis model, deteksi, mmproj, gambar dan video |
+| [API](docs/api.md) | Endpoint dan contoh code |
+| [Troubleshooting](docs/troubleshooting.md) | Error yang umum |
+| [Arsitektur](docs/arsitektur.md) | Struktur code dan cara kontribusi |
 
-## Test
+## Status pengujian
 
-```bash
-npm test
-```
+Diuji di Linux CPU dengan engine hasil build dari source.
+
+| Sudah diuji | Belum diuji |
+| --- | --- |
+| Chat (OpenAI, Anthropic, Responses), OCR, embedding, rerank, gambar SD 1.5, UI, Swagger | Download engine otomatis, video, audio, TTS, GPU, Windows, macOS |
+
+## Kredit
+
+Inference dikerjakan oleh [llama.cpp](https://github.com/ggml-org/llama.cpp) dan [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp). Lisensi masing-masing model mengikuti pembuatnya.
