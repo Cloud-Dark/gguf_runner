@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="id">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>gguf_runner</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 760px; margin: 24px auto; padding: 0 16px; }
+  textarea, input, button { font: inherit; box-sizing: border-box; }
+  textarea, input[type=password] { width: 100%; padding: 8px; margin: 4px 0; }
+  button { padding: 8px 18px; cursor: pointer; }
+  pre { white-space: pre-wrap; word-break: break-word; }
+  img, video, audio { max-width: 100%; }
+  [hidden] { display: none; }
+</style>
+<h2>gguf_runner</h2>
+<p id="status">menghubungkan...</p>
+<p><a href="/docs">Swagger</a> · <a href="/health">Health</a></p>
+<input id="key" type="password" placeholder="API key (kalau diset)" hidden>
+<textarea id="text" rows="4"></textarea>
+<textarea id="docs" rows="4" placeholder="Dokumen untuk di-rerank, satu per baris" hidden></textarea>
+<p id="fileRow" hidden><label>Lampiran (gambar/audio/video): <input id="file" type="file" accept="image/*,audio/*,video/*"></label></p>
+<p>
+  <button id="go" disabled>Kirim</button>
+  <button id="tts" hidden title="Hanya untuk model TTS">Text to speech (model TTS)</button>
+  <button id="clear">Reset</button>
+</p>
+<div id="out"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+let type;
+let history = [];
+
+const headers = () => ({
+  'Content-Type': 'application/json',
+  ...($('key').value && { Authorization: 'Bearer ' + $('key').value }),
+});
+
+async function call(path, body) {
+  const res = await fetch(path, body ? { method: 'POST', headers: headers(), body: JSON.stringify(body) } : { headers: headers() });
+  if (!res.ok) {
+    $('key').hidden = res.status !== 401 && $('key').hidden;
+    throw new Error(res.status + ' ' + await res.text());
+  }
+  return res;
+}
+
+function add(tag, props) {
+  const el = Object.assign(document.createElement(tag), props);
+  $('out').append(el);
+  return el;
+}
+
+const dataUrl = (file) => new Promise((ok, bad) => {
+  const r = new FileReader();
+  r.onload = () => ok(r.result);
+  r.onerror = bad;
+  r.readAsDataURL(file);
+});
+
+async function attachment(file) {
+  const url = await dataUrl(file);
+  const data = url.split(',')[1];
+  if (file.type.startsWith('image/')) return { type: 'image_url', image_url: { url } };
+  if (file.type.startsWith('audio/')) return { type: 'input_audio', input_audio: { data, format: file.name.split('.').pop() } };
+  return { type: 'input_video', input_video: { data } };
+}
+
+async function chat(text) {
+  const file = $('file').files[0];
+  const content = file ? [await attachment(file), { type: 'text', text }] : text;
+  const messages = [...history, { role: 'user', content }];
+  add('p', { textContent: '🧑 ' + text + (file ? ' [' + file.name + ']' : '') });
+  const reader = (await call('/v1/chat/completions', { messages, stream: true })).body
+    .pipeThrough(new TextDecoderStream()).getReader();
+  const el = add('pre', {});
+  let buf = '';
+  let answer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += value;
+    const lines = buf.split('\n');
+    buf = lines.pop();
+    for (const line of lines) {
+      if (!line.startsWith('data: ') || line === 'data: [DONE]') continue;
+      const json = JSON.parse(line.slice(6));
+      if (json.error) throw new Error(json.error.message);
+      const d = json.choices?.[0]?.delta || {};
+      answer += d.content || '';
+      el.textContent = answer || '(berpikir...) ' + (d.reasoning_content || '');
+    }
+  }
+  history = [...messages, { role: 'assistant', content: answer }];
+  $('file').value = '';
+}
+
+const actions = {
+  llm: chat,
+  async embed(text) {
+    const j = await (await call('/v1/embeddings', { input: text })).json();
+    const v = j.data[0].embedding;
+    add('pre', { textContent: `dimensi: ${v.length}\n[${v.slice(0, 12).join(', ')}, ...]` });
+  },
+  async rerank(query) {
+    const documents = $('docs').value.split('\n').filter(Boolean);
+    const j = await (await call('/v1/rerank', { query, documents })).json();
+    add('pre', { textContent: j.results.map((r) => r.relevance_score.toFixed(4) + '  ' + documents[r.index]).join('\n') });
+  },
+  async image(prompt) {
+    const j = await (await call('/v1/images/generations', { prompt })).json();
+    for (const d of j.data) add('img', { src: 'data:image/png;base64,' + d.b64_json });
+  },
+  async video(prompt) {
+    const job = await (await call('/sdcpp/v1/vid_gen', { prompt, output_format: 'webm' })).json();
+    const el = add('pre', {});
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const j = await (await call('/sdcpp/v1/jobs/' + job.id)).json();
+      el.textContent = 'job ' + j.status;
+      if (j.status === 'completed') {
+        return add('video', { controls: true, src: `data:${j.result.mime_type};base64,${j.result.b64_json}` });
+      }
+      if (j.status === 'failed' || j.status === 'cancelled') throw new Error(JSON.stringify(j.error));
+    }
+  },
+};
+
+async function run(fn) {
+  const text = $('text').value.trim();
+  if (!text) return;
+  $('go').disabled = $('tts').disabled = true;
+  try {
+    await fn(text);
+  } catch (err) {
+    add('pre', { textContent: '⚠️ ' + err.message });
+  }
+  $('go').disabled = $('tts').disabled = false;
+}
+
+$('go').onclick = () => run(actions[type]);
+$('tts').onclick = () => run(async (input) => {
+  const blob = await (await call('/v1/audio/speech', { input })).blob();
+  add('audio', { controls: true, src: URL.createObjectURL(blob) });
+});
+$('clear').onclick = () => { history = []; $('out').replaceChildren(); };
+
+async function poll() {
+  let h;
+  try { h = await (await fetch('/health')).json(); } catch { h = { status: 'offline' }; }
+  $('status').textContent = [h.status, h.model, h.type, h.mmproj].filter(Boolean).join(' · ');
+  if (h.status !== 'ready') return setTimeout(poll, 1500);
+  type = h.type;
+  $('go').disabled = false;
+  $('docs').hidden = type !== 'rerank';
+  $('fileRow').hidden = type !== 'llm' || !h.mmproj;
+  $('tts').hidden = type !== 'llm' || !h.mmproj;
+  $('text').placeholder = { llm: 'Tulis pesan...', embed: 'Teks untuk di-embed', rerank: 'Query', image: 'Prompt gambar', video: 'Prompt video' }[type];
+}
+poll();
+</script>

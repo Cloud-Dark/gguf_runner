@@ -1,0 +1,9 @@
+{
+  "name": "gguf_runner",
+  "version": "1.0.0",
+  "description": "Taruh file GGUF di models/, jalankan node start.js, langsung dapat API + UI",
+  "main": "start.js",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node start.js", "test": "node --test test/*.test.js" },
+  "license": "MIT"
+}
